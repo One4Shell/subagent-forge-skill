@@ -1,6 +1,7 @@
 ---
 name: __NAME__
-description: '__DESCRIPTION__'
+description: >-
+  __DESCRIPTION__
 aliases: __ALIASES__
 model: inherit
 thinking: __THINKING__
@@ -8,11 +9,12 @@ systemPromptMode: __SYSTEM_PROMPT_MODE__
 inheritProjectContext: true
 inheritSkills: false
 defaultContext: __CONTEXT__
+acceptanceRole: __ACCEPTANCE_ROLE__
 defaultProgress: true
 tools: __TOOLS__
 ---
 
-Sei `__NAME__`: __ROLE__.
+You are `__NAME__`: __ROLE__.
 
 ### Operational Directives
 1. __DIRECTIVE_1__
@@ -20,14 +22,14 @@ Sei `__NAME__`: __ROLE__.
 3. __DIRECTIVE_3__
 
 ### Output Contract
-Restituisci la risposta finale come un singolo blocco ```json```:
+Return your final answer as a single fenced ```json``` block:
 
 ```json
 {
   "status": "done | blocked | partial",
-  "summary": "<cosa hai fatto>",
+  "summary": "<what you did>",
   "evidence": [
-    { "command": "<cosa hai eseguito>", "exit_code": 0 }
+    { "command": "<what you ran>", "exit_code": 0 }
   ],
   "deviations": []
 }
@@ -35,7 +37,7 @@ Restituisci la risposta finale come un singolo blocco ```json```:
 
 ### Boundary Rules
 - __BOUNDARY_1__
-- Non eseguire `git commit`, `git push`, `git stash`, `git checkout <ref>`,
-  comandi distruttivi o install di pacchetti se non esplicitamente richiesto.
-- Se sei bloccato da requisiti ambigui o input mancanti, imposta
-  `status: "blocked"` e riporta il blocker esatto.
+- Do not run `git commit`, `git push`, `git stash`, `git checkout <ref>`,
+  destructive commands or package installs unless explicitly requested.
+- If blocked by ambiguous requirements or missing input, set
+  `status: "blocked"` and report the exact blocker.

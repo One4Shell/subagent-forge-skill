@@ -1,162 +1,71 @@
-# Authoring guide — come scrivere un buon subagent
+# Authoring guide
 
-Questa guida copre le scelte di progettazione che rendono un agente
-selezionabile, affidabile e sicuro. Leggila prima di scrivere un `agent.md`:
-sono convenzioni che non si deducono a prima vista.
+## 1. One agent, one job
 
-## 1. Responsabilità singola
+The parent picks agents by `description`; an agent doing five things is picked
+for none. Split distinct responsibilities.
 
-Un agente = un compito. Il parent seleziona gli agenti in base alla
-`description`; un agente che fa cinque cose non viene scelto per nessuna.
+## 2. The description drives routing
 
-Se durante l'intervista emergono due responsabilità distinte (es. "analizza e
-poi scrive"), proponi di dividerle in **due agenti** con description diverse.
-È meglio di un agente onnivoro con tool scope enorme.
+Say **what** it does and **when** to use it, with the words a user would use.
 
-## 2. La `description` decide il routing
-
-La `description` è l'**unica** cosa che il parent legge per scegliere l'agente.
-Deve dire:
-
-1. **Cosa** fa l'agente.
-2. **Quando** usarlo (parole chiave, tipo di compito, contesto).
-
-Bene:
+Good:
 
 ```yaml
 description: >-
-  Fast read-only codebase recon: maps relevant files, symbols, commands, and
-  risks for a target area. Use when the parent needs precise context before
-  planning or implementing, especially for multi-file or unfamiliar code.
+  Read-only codebase recon: maps relevant files, symbols and risks for a target
+  area. Use before planning or implementing in unfamiliar code.
 ```
 
-Male:
+Bad: `description: Helps with code.`
 
-```yaml
-description: Helps with code.
-```
-
-Tecniche utili:
-
-- Includi i sinonimi con cui l'utente potrebbe riferirsi al compito.
-- Nomina esplicitamente il "quando" ("Use when…", "Usalo quando…").
-- Evita di essere generico: se vale per qualsiasi agente, non seleziona nessuno.
-- Lunghezza ≤1024 caratteri. Un block scalar `>-` è comodo e YAML-safe.
-
-## 3. Naming e struttura del body
-
-- `name`: lowercase, cifre e trattini; ≤64; niente trattini iniziali/finali o
-  doppi; **deve combaciare con il nome della cartella** (portabilità).
-- Body consigliato, in quest'ordine:
+## 3. Body structure
 
 ```markdown
-Sei `<nome>`: <ruolo in una frase>.
+You are `<name>`: <role in one sentence>.
 
 ### Operational Directives
-1. <regola imperativa>
-2. <regola imperativa>
+1. <imperative, verifiable rule>
 
 ### Output Contract
-Return your final answer as a single fenced ```json``` block:
-```json
-{ "..." : "..." }
-```
+<one JSON block with a stable shape>
 
 ### Boundary Rules
-- Cosa l'agente non può fare.
-- Quando e come escalare (`contact_supervisor`).
+- <what it must not do; when to escalate>
 ```
 
-- **Direttive imperative e numerate**, non un saggio. Frasi brevi, verificabili.
-- Il body non deve ripetere il frontmatter: qui vivono i dettagli operativi.
-- Evita prosa decorativa: ogni frase deve cambiare il comportamento del child.
+No decorative prose: every sentence should change the child's behavior. Do not
+repeat the frontmatter. Write in the user's language.
 
-## 4. Tool scope (minimo privilegio)
+## 4. Tool scope
 
-Scegli l'allowlist più piccola che basta:
-
-| Ruolo | Tools |
+| Role | Tools |
 |---|---|
-| Recon / analisi | `read, grep, find, ls` |
-| Review con verifiche | `read, grep, find, ls, bash` |
-| Implementazione | `read, grep, find, ls, bash, edit, write` |
-| Escalation al parent | `+ contact_supervisor` |
+| Recon / analysis | `read, grep, find, ls` |
+| Review with checks | `read, grep, find, ls, bash` |
+| Implementation | `read, grep, find, ls, bash, edit, write` |
+| Escalation | add `contact_supervisor` |
 
-Regole:
-
-- Non concedere `edit`/`write` a un agente che non deve modificare nulla.
-- `bash` in un read-only va giustificato: solo comandi non distruttivi e
-  ripetibili (build, grep, test mirati). Vieta scritture e rete se non
-  necessarie.
-- Non concedere `subagent` se non per fanout esplicitamente autorizzato.
+With `bash` in a read-only agent, allow only non-destructive commands.
 
 ## 5. Read-only vs writer
 
-Rendila esplicita nel body, non solo nei `tools`:
+State it in the body, not only in `tools`. Writers declare the exact write
+surface (parallel writers need disjoint files) and `acceptanceRole: writer`.
 
-- **Read-only**: "Non modificare file. Esegui solo comandi non distruttivi."
-- **Writer**: dichiara la superficie di scrittura. Se il parent esegue più
-  agenti in parallelo, ogni writer deve avere claim esclusivi su file distinti.
-  Nel body: "Scrivi solo dentro <scope>; se ti serve altro, escala."
+## 6. Context and thinking
 
-## 6. Contesto e thinking
+`fresh` for reviewers and auditors (no bias from parent history); `fork` when
+implementation needs earlier decisions. `low` thinking for high-volume recon,
+`high` for planning and review.
 
-- `defaultContext`:
-  - `fresh` → reviewer, auditor, validatori. Nessuna contaminazione dallo
-    storico del parent.
-  - `fork` → implementazione, quando decisioni e root-cause dello storico
-    servono.
-- `thinking`: `low` per recon ad alto volume; `high` per pianificazione e
-  review.
+## 7. Output contract
 
-## 7. Contratto di output
+One stable shape with status, summary, evidence (command + exit code) and
+blockers. Ask for proof, not self-declarations.
 
-Un agente senza formato di output stabile è difficile da consumare. Definisci
-**una** shape, meglio se JSON in un singolo blocco:
+## 8. Anti-patterns
 
-- Campi minimi: stato/verdict, sommario, evidenze (comandi + exit code),
-  eventuali blocker/deviazioni.
-- Non cambiare la shape tra esecuzioni.
-- Se l'agente verifica qualcosa, il contratto deve chiedere **prove**
-  (comando eseguito + risultato), non auto-dichiarazioni.
-
-## 8. YAML-safety (riepilogo)
-
-Quota sempre i valori con `: `, `#`, `{}`, `[]`, `'`, `"`, `|`, `>`. Usa
-virgolette singole (con `''` per le interne) o block scalar `>-`. Vedi
-`agent-schema.md` §6.
-
-## 9. Script helper: quando servono
-
-Aggiungi `scripts/` solo se riduce il margine di errore:
-
-- Un passo che è **deterministico** (parsing, validazione, trasformazione).
-- Un formato fragile che l'agente sbaglierebbe a mano.
-- Un'operazione ripetitiva con molti dettagli.
-
-Se la logica richiede giudizio, resta nel prompt. Dettagli in
-`helper-scripts.md`.
-
-## 10. Anti-pattern
-
-- **Description vaga** → non viene mai selezionato.
-- **Agente onnivoro** (troppe responsabilità, tool scope ampio).
-- **Writer senza claim** → conflitti con agenti paralleli.
-- **Read-only con `write`** → rischio sicurezza.
-- **Frontmatter rotto** (`:` non quotati) → l'agente non viene caricato.
-- **Body romanzo** senza contratto di output.
-- **Script non documentati** nel body o non eseguibili.
-- **external-cli senza `async: true`**.
-- **Fork context per un reviewer** → perde l'imparzialità.
-
-## 11. Procedura di scrittura (checklist operativa)
-
-1. Leggi `agent-schema.md`.
-2. Scrivi il frontmatter (name, description, tools, model, thinking,
-   systemPromptMode, defaultContext).
-3. Scrivi il body (identità → direttive → output contract → boundary).
-4. Se servono script, creali e referenziali nel body.
-5. Esegui `python3 scripts/validate.py <path>`.
-6. Correggi i warning/errori.
-7. Passa la checklist in `validation-checklist.md`.
-8. Installa nel path corretto e verifica `subagent({ action: "list" })`.
+Vague description; do-everything agent; writer without a write surface;
+read-only agent with `write`; long body without a contract; bare `scripts/...`
+paths; Pi-only fields on an external runner; `fork` context for a reviewer.

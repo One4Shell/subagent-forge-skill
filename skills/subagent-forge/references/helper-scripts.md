@@ -1,146 +1,44 @@
-# Helper scripts — quando e come aggiungerli
+# Helper scripts
 
-Gli script per-agente vivono accanto ad `agent.md`:
+Scripts move deterministic, fragile steps out of the prompt. They do not replace
+judgment.
 
-```
-.pi/agents/<nome>/
-├── agent.md
-└── scripts/
-    ├── check.py
-    └── run.sh
-```
+## 1. When to add one
 
-Servono a **ridurre il margine di errore**: spostano i passi deterministici e
-fragili fuori dal prompt, dove il modello può sbagliarli, dentro codice
-verificabile. Non servono a sostituire il giudizio dell'agente.
+Only for steps that are deterministic (parsing, normalization, checksums),
+fragile (strict formats, dates, complex regex), mechanically repetitive, or
+checkable by exit code. Not for a single command `bash` already handles. In
+doubt, keep it in the prompt.
 
-## 1. Quando uno script guadagna il suo posto
+## 2. Rules
 
-Aggiungi uno script **solo se** ricorre almeno una di queste condizioni:
+- `bash` for orchestration, `python3` for parsing and structured I/O.
+- Shebang and `chmod +x`.
+- Meaningful exit codes; JSON on stdout, diagnostics on stderr; idempotent.
+- Declare dependencies in the agent body and fail with a clear message.
 
-- **Deterministico** — la stessa trasformazione/validazione deve avvenire sempre
-  allo stesso modo (parsing, normalizzazione, diff, checksum).
-- **Fragile** — un formato o una sintassi che il modello sbaglierebbe a mano
-  (YAML/JSON rigoroso, encoding, date, regex complesse).
-- **Ripetitivo** — molti dettagli meccanici che è costoso ripetere nel prompt.
-- **Verificabile** — l'output è un esito booleano/exit code che l'agente può
-  controllare e riportare come evidenza.
+## 3. Paths
 
-**Non** aggiungere script per:
+Two different things:
 
-- Logica che richiede giudizio o contesto (resta nel prompt).
-- Un singolo comando già gestibile con `bash`.
-- Wrapper che non fanno altro che richiamare un tool esistente.
+- **How the agent calls the script**: full path in the body, because the child
+  runs from the project directory.
+  Project: `.pi/agents/<name>/scripts/check.py`.
+  User: `~/.pi/agent/agents/<name>/scripts/check.py`.
+- **How the script finds its own support files**: from its location, never from
+  `cwd` (`Path(__file__).resolve().parent`, or
+  `"$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"`).
 
-Nel dubbio, preferisci il prompt: meno parti mobili, meno modi di fallire.
-Ma se il passò è meccanico e ripetuto, lo script è la scelta giusta.
+The validator rejects bare `scripts/...` references and paths pointing to another
+agent. Project paths assume the child starts at the project root.
 
-## 2. Regole di scrittura
+## 4. Safety
 
-- **Linguaggio**: `bash` per orchestrazione e comandi; `python3` per parsing,
-  validazione e I/O strutturato. Coerente col tooling della skill.
-- **Shebang** esplicito: `#!/usr/bin/env bash` o `#!/usr/bin/env python3`.
-- **Eseguibile**: `chmod +x scripts/<file>`.
-- **Path**: i file di supporto si risolvono dalla **directory dell'agente**, non
-  da `cwd`. In bash:
+Scripts share the agent's boundaries: no writes out of scope, no network or
+destructive commands unless required, no git state changes or package installs,
+validate arguments, never `eval` input.
 
-  ```bash
-  SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-  AGENT_DIR="$(dirname -- "$SCRIPT_DIR")"
-  ```
+## 5. Stubs
 
-  In Python: `Path(__file__).resolve().parent`.
-- **Exit code significativi**: `0` = successo, non-zero = fallimento. L'agente
-  usa l'exit code come evidenza.
-- **Output machine-readable**: JSON su stdout (o un blocco JSON chiaro) così
-  l'agente può citarlo nel suo output contract. Diagnostica su stderr.
-- **Idempotenza**: rieseguibile senza effetti collaterali indesiderati.
-- **Niente dipendenze implicite**: se serve PyYAML o un binario, dichiaralo nel
-  body dell'agente e degrada con un messaggio chiaro se manca.
-
-## 3. Sicurezza degli script
-
-Uno script per-agente eredita i boundary dell'agente. Valgono le stesse regole:
-
-- **Nessuna scrittura fuori dallo scope**: né file né stato globale.
-- **Niente rete** se non esplicitamente richiesto dal compito.
-- **Niente comandi distruttivi** (`rm -rf`, drop, force push).
-- **Niente `git commit`/`push`/`stash`/`checkout <ref>`**.
-- **Niente install di pacchetti**.
-- **Read-only per default**: se uno script serve un agente read-only, deve
-  limitarsi a leggere/verificare.
-- **Input non fidato**: valida gli argomenti; non `eval`-are input dell'utente.
-
-Se un'operazione rischiosa è davvero necessaria, mettila dietro un flag
-esplicito e richiedi conferma nel body dell'agente.
-
-## 4. Come l'agente referenzia gli script
-
-Nel body, indica il percorso relativo e il momento d'uso:
-
-```markdown
-### Operational Directives
-1. Per validare il report, esegui:
-   `python3 scripts/check_report.py <file>`
-   Considera il report valido solo con exit code 0.
-
-### Output Contract
-Riporta in `evidence` il comando eseguito e l'exit code restituito.
-```
-
-Il validatore controlla che ogni `scripts/<file>` citato nel body **esista** e
-sia **eseguibile**.
-
-## 5. Template
-
-La skill fornisce due stub già conformi:
-
-- `assets/helper-script.sh.tmpl`
-- `assets/helper-script.py.tmpl`
-
-Sostituisci i placeholder (`__DESCRIPTION__`, logica) e adatta gli exit code.
-Lo scaffold con `scripts/init.sh --with-script sh|py` li copia già nel posto
-giusto.
-
-## 6. Esempio: validatore JSON con exit code
-
-`scripts/check_report.py`:
-
-```python
-#!/usr/bin/env python3
-"""Valida un report JSON: exit 0 se conforme, 1 altrimenti."""
-import json
-import sys
-from pathlib import Path
-
-REQUIRED = {"status", "summary", "evidence"}
-
-def main(argv: list[str]) -> int:
-    if len(argv) != 2:
-        print("usage: check_report.py <report.json>", file=sys.stderr)
-        return 2
-    data = json.loads(Path(argv[1]).read_text(encoding="utf-8"))
-    missing = REQUIRED - data.keys()
-    if missing:
-        print(json.dumps({"ok": False, "missing": sorted(missing)}))
-        return 1
-    print(json.dumps({"ok": True, "status": data["status"]}))
-    return 0
-
-if __name__ == "__main__":
-    raise SystemExit(main(sys.argv))
-```
-
-L'agente lo invoca, legge l'exit code e riporta `{"command": ..., "exit_code": ...}`
-nel proprio output contract.
-
-## 7. Checklist script
-
-- [ ] Esiste la condizione (§1) che lo giustifica.
-- [ ] Shebang + `chmod +x`.
-- [ ] Path risolti dalla directory dell'agente.
-- [ ] Exit code significativi.
-- [ ] Output JSON/machine-readable su stdout.
-- [ ] Nessuna scrittura fuori scope, niente rete, niente comandi distruttivi.
-- [ ] Referenziato nel body dell'agente.
-- [ ] Passa `validate.py` (esistenza + eseguibilità).
+`init.sh --with-script sh|py` copies a stub from `assets/`. Replace its
+`TODO: implement the deterministic step` line, or validation fails.

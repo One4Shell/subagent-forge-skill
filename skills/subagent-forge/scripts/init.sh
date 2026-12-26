@@ -5,9 +5,8 @@
 # <base>/.pi/agent/agents/<name>/agent.md (user scope), optionally with a
 # helper script under scripts/.
 #
-# YAML-safety: the description is rendered as a single-quoted YAML scalar with
-# inner single quotes doubled. When python3 is available it is used for the
-# substitution; otherwise a bash fallback handles the same escaping.
+# The description is rendered as a folded block scalar (>-), so apostrophes,
+# colons and quotes need no escaping.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
@@ -38,7 +37,7 @@ Common options:
   --scope project|user         Install scope (default: project)
   --dir <path>                 Base directory (default: cwd for project, $HOME for user)
   --tools <list>               Tool allowlist (default: "read, grep, find, ls")
-  --thinking low|medium|high   (default: high)
+  --thinking <level>           off|minimal|low|medium|high|xhigh|max (default: high)
   --context fresh|fork         (default: fresh)
   --system-prompt-mode replace|append   (default: replace)
   --aliases <list>             Alternative names (default: none)
@@ -72,8 +71,9 @@ done
 [[ "$NAME" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || die "invalid --name '$NAME': use lowercase letters, digits and single hyphens"
 [[ ${#NAME} -le 64 ]] || die "--name must be <=64 characters"
 [[ -n "$DESCRIPTION" ]] || DESCRIPTION="TODO: describe what this agent does and when to use it."
+[[ "$DESCRIPTION" != *$'\n'* ]] || die "--description must be a single line"
 [[ "$SCOPE" == "project" || "$SCOPE" == "user" ]] || die "--scope must be 'project' or 'user'"
-[[ "$THINKING" =~ ^(low|medium|high)$ ]] || die "--thinking must be low, medium or high"
+[[ "$THINKING" =~ ^(off|minimal|low|medium|high|xhigh|max)$ ]] || die "--thinking must be off, minimal, low, medium, high, xhigh or max"
 [[ "$CONTEXT" =~ ^(fresh|fork)$ ]] || die "--context must be 'fresh' or 'fork'"
 [[ "$SYSTEM_PROMPT_MODE" =~ ^(replace|append)$ ]] || die "--system-prompt-mode must be 'replace' or 'append'"
 case "$WITH_SCRIPT" in ""|sh|py) ;; *) die "--with-script must be 'sh' or 'py'" ;; esac
@@ -102,19 +102,29 @@ fi
 mkdir -p "$DEST"
 
 # --- derived body values -----------------------------------------------------
-ROLE="$DESCRIPTION"
-DIRECTIVE_1="Segui il compito assegnato dal parent e resta nel tuo scope."
-DIRECTIVE_2="Prima di dichiarare completato, verifica il risultato e riporta le evidenze (comandi ed exit code)."
-DIRECTIVE_3="Se il compito è ambiguo o fuori scope, fermati e riporta il blocker."
-if [[ "$WITH_SCRIPT" == "sh" ]]; then
-  DIRECTIVE_3="Per la verifica, esegui \`bash scripts/check.sh <arg>\` (exit code 0 = successo) e riporta l'evidenza."
-elif [[ "$WITH_SCRIPT" == "py" ]]; then
-  DIRECTIVE_3="Per la verifica, esegui \`python3 scripts/check.py <arg>\` (exit code 0 = successo) e riporta l'evidenza."
-fi
-if [[ "$TOOLS" == *edit* || "$TOOLS" == *write* ]]; then
-  BOUNDARY_1="Scrivi solo nella superficie concordata; se ti serve scrivere altro, escala al parent."
+ROLE="${DESCRIPTION%.}"
+# Path the child will type: it runs from the project directory, not the agent's.
+if [[ "$SCOPE" == "project" ]]; then
+  SCRIPT_PATH=".pi/agents/${NAME}/scripts"
+elif [[ "${BASE_DIR%/}" == "${HOME%/}" ]]; then
+  SCRIPT_PATH="~/.pi/agent/agents/${NAME}/scripts"
 else
-  BOUNDARY_1="Sei READ-ONLY: non modificare file; esegui solo comandi non distruttivi."
+  SCRIPT_PATH="$(cd -- "$DEST" && pwd)/scripts"
+fi
+DIRECTIVE_1="Do the task assigned by the parent and stay within your scope."
+DIRECTIVE_2="Before reporting completion, verify the result and include the evidence (commands and exit codes)."
+DIRECTIVE_3="If the task is ambiguous or out of scope, stop and report the blocker."
+if [[ "$WITH_SCRIPT" == "sh" ]]; then
+  DIRECTIVE_3="To verify, run \`bash ${SCRIPT_PATH}/check.sh <arg>\` (exit code 0 = success) and report the evidence."
+elif [[ "$WITH_SCRIPT" == "py" ]]; then
+  DIRECTIVE_3="To verify, run \`python3 ${SCRIPT_PATH}/check.py <arg>\` (exit code 0 = success) and report the evidence."
+fi
+if [[ "$TOOLS" =~ (^|[^a-z_])(edit|write)($|[^a-z_]) ]]; then
+  ACCEPTANCE_ROLE="writer"
+  BOUNDARY_1="Write only inside the agreed scope; if you need to write elsewhere, escalate to the parent."
+else
+  ACCEPTANCE_ROLE="read-only"
+  BOUNDARY_1="You are READ-ONLY: do not modify files; run only non-destructive commands."
 fi
 
 TEMPLATE="${ASSETS_DIR}/agent-template.md.tmpl"
@@ -145,8 +155,6 @@ with open(path, encoding="utf-8") as fh:
     text = fh.read()
 
 for key, value in pairs.items():
-    if key == "__DESCRIPTION__":
-        value = value.replace("'", "''")
     text = text.replace(key, value)
 
 sys.stdout.write(text)
@@ -158,9 +166,6 @@ PY
     for pair in "$@"; do
       key="${pair%%=*}"
       value="${pair#*=}"
-      if [[ "$key" == "__DESCRIPTION__" ]]; then
-        value="${value//\'/\'\'}"
-      fi
       text="${text//"$key"/$value}"
     done
     printf '%s' "$text"
@@ -173,6 +178,7 @@ render "$TMP_TEMPLATE" \
   "__ALIASES__=$ALIASES" \
   "__THINKING__=$THINKING" \
   "__CONTEXT__=$CONTEXT" \
+  "__ACCEPTANCE_ROLE__=$ACCEPTANCE_ROLE" \
   "__SYSTEM_PROMPT_MODE__=$SYSTEM_PROMPT_MODE" \
   "__TOOLS__=$TOOLS" \
   "__ROLE__=$ROLE" \

@@ -20,23 +20,28 @@ import re
 import sys
 from pathlib import Path
 
-try:
-    import yaml  # type: ignore
-except ImportError:  # pragma: no cover - fallback path
-    yaml = None
-
+# Rules mirror pi-subagents 0.91.0 (src/agents/frontmatter.js, agents.js).
 NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-SCRIPT_REF_RE = re.compile(r"scripts/([A-Za-z0-9._-]+)")
+# Any path-like token ending in scripts/<file>.
+SCRIPT_REF_RE = re.compile(r"(?<![A-Za-z0-9._/~-])((?:[A-Za-z0-9._~-]*/)*scripts/[A-Za-z0-9._-]*[A-Za-z0-9_-])")
 
 KNOWN_TOOLS = {
     "read", "grep", "find", "ls", "bash", "edit", "write",
-    "subagent", "contact_supervisor",
+    "subagent", "contact_supervisor", "watchdog_diff",
 }
-VALID_THINKING = {"low", "medium", "high"}
+VALID_THINKING = {"off", "minimal", "low", "medium", "high", "xhigh", "max", "inherit", "false"}
 VALID_PROMPT_MODE = {"replace", "append"}
 VALID_CONTEXT = {"fresh", "fork"}
-DISCOVERY_MARKERS = (".pi/agents", ".pi/agent/agents", ".agents/agents", ".agents/skills", ".claude")
-PLACEHOLDER_MARKERS = ("TODO:", "describe what this agent does")
+VALID_ACCEPTANCE = {"read-only", "writer"}
+BOOL_FIELDS = ("async", "inheritProjectContext", "inheritGlobalContext", "inheritSkills", "defaultProgress")
+PI_ONLY_FIELDS = (
+    "tools", "excludeTools", "allowNestedSubagents", "allowedAgents", "model", "thinking",
+    "extensions", "subagentOnlyExtensions", "mutationTools", "maxSubagentDepth", "skills",
+    "skill", "skillPath", "toolBudget", "permission", "permissions",
+)
+DISCOVERY_MARKERS = (".pi/agents", ".pi/agent/agents", ".agents/")
+PLACEHOLDER = "describe what this agent does"
+SCRIPT_PLACEHOLDER = "TODO: implement the deterministic step"
 
 
 class Report:
@@ -59,60 +64,126 @@ class Report:
         return not self.errors
 
 
-def fallback_parse(text: str) -> dict:
-    """Very small YAML subset parser used only when PyYAML is unavailable."""
-    result: dict = {}
-    stack: list[tuple[int, dict]] = [(-1, result)]
-    for raw in text.splitlines():
-        if not raw.strip() or raw.lstrip().startswith("#"):
+def fold(lines: list[str]) -> str:
+    out, blank = "", 0
+    for line in lines:
+        line = line.rstrip()
+        if not line:
+            blank += 1
             continue
-        indent = len(raw) - len(raw.lstrip(" "))
-        line = raw.strip()
-        if ":" not in line:
+        if out:
+            out += "\n" * blank if blank else ("\n" if line[0] in " \t" else " ")
+        out, blank = out + line, 0
+    return out.strip()
+
+
+def parse_frontmatter(text: str) -> tuple[dict[str, str] | None, str]:
+    """Port of the pi-subagents parser. It is NOT a full YAML parser: values are
+    strings, only the outer quotes are stripped and '' stays as two characters."""
+    text = text.replace("\r\n", "\n")
+    end = text.find("\n---", 3)
+    if not text.startswith("---") or end == -1:
+        return None, text
+    data: dict[str, str] = {}
+    key, style, indent, block = None, "", 0, []
+
+    def flush() -> None:
+        common = min((len(l) - len(l.lstrip()) for l in block if l.strip()), default=0)
+        lines = [l[common:] for l in block]
+        if style.startswith(">"):
+            data[key] = fold(lines)
+        else:
+            data[key] = "\n".join(lines).strip("\n")
+
+    for line in text[4:end].split("\n"):
+        stripped = line.strip()
+        if stripped.startswith("#") and not style:
             continue
-        key, _, value = line.partition(":")
-        key = key.strip()
-        value = value.strip()
-        while stack and indent <= stack[-1][0]:
-            stack.pop()
-        if not value:
-            child: dict = {}
-            stack[-1][1][key] = child
-            stack.append((indent, child))
+        depth = len(line) - len(line.lstrip())
+        if key is not None:
+            if depth > indent or not stripped:
+                block.append(line)
+                continue
+            flush()
+            key, style, block = None, "", []
+        match = re.match(r"^([\w-]+):\s*(.*)$", line)
+        if not match:
             continue
-        if value.startswith("'") and value.endswith("'") and len(value) >= 2:
-            value = value[1:-1].replace("''", "'")
-        elif value.startswith('"') and value.endswith('"') and len(value) >= 2:
-            value = value[1:-1]
-        elif value.lower() in ("true", "false"):
-            value = value.lower() == "true"
-        stack[-1][1][key] = value
-    return result
+        name, raw = match.group(1), match.group(2).strip()
+        quoted = raw[:1] in ("'", '"') and raw.endswith(raw[:1])
+        value = raw[1:-1] if quoted else raw
+        if not value or (not quoted and raw in (">", ">-", "|", "|-")):
+            key, style, indent = name, "" if quoted else raw, depth
+        else:
+            data[name] = value
+    if key is not None:
+        flush()
+    return data, text[end + 4:].strip()
 
 
-def split_frontmatter(text: str) -> tuple[str | None, str]:
-    """Return (frontmatter_text, body). frontmatter_text is None if absent."""
-    if not text.startswith("---"):
-        return None, text
-    lines = text.splitlines()
-    if not lines or lines[0].strip() != "---":
-        return None, text
-    end = None
-    for i in range(1, len(lines)):
-        if lines[i].strip() == "---":
-            end = i
-            break
-    if end is None:
-        return None, text
-    return "\n".join(lines[1:end]), "\n".join(lines[end + 1:]).lstrip("\n")
+def as_list(value: str | None) -> list[str]:
+    items = []
+    for line in (value or "").split("\n"):
+        line = re.sub(r"^-\s+", "", line.strip())
+        items += [p.strip().strip("'\"") for p in line.split(",") if p.strip()]
+    return items
 
 
-def as_list(value) -> list[str]:
-    if value is None:
-        return []
-    if isinstance(value, list):
-        return [str(v).strip() for v in value]
-    return [part.strip() for part in str(value).split(",") if part.strip()]
+def check_runner(label: str, data: dict[str, str], report: Report) -> None:
+    raw = data.get("runner")
+    if not raw:
+        return
+    # Flat "key: value" lines are enough for the fields checked here.
+    runner = {}
+    for line in raw.split("\n"):
+        match = re.match(r"^([\w-]+):\s*(.*)$", line)
+        if match:
+            runner[match.group(1)] = match.group(2).strip().strip("'\"")
+    rtype = runner.get("type")
+    if rtype not in ("pi", "external-cli", "external-job"):
+        report.error(f"{label}: invalid runner.type '{rtype}' (expected pi|external-cli|external-job)")
+        return
+    if rtype == "pi":
+        return
+    if rtype == "external-cli":
+        if not runner.get("command"):
+            report.error(f"{label}: external-cli runner requires 'command'")
+        if data.get("async") != "true":
+            report.error(f"{label}: external-cli runner is async-only: set 'async: true'")
+    claude = runner.get("adapter", "").startswith("claude-code")
+    unsupported = [f for f in PI_ONLY_FIELDS if f in data and not (claude and f in ("model", "thinking"))]
+    if unsupported:
+        report.error(f"{label}: {rtype} runner rejects Pi-only fields: {', '.join(unsupported)}")
+
+
+def check_scripts(label: str, path: Path, body: str, report: Report) -> None:
+    here = path.resolve()
+    for ref in sorted(set(SCRIPT_REF_RE.findall(body))):
+        local = here.parent / "scripts" / Path(ref).name
+        if ref.startswith(("scripts/", "./scripts/")):
+            message = (f"{label}: bare script path '{ref}': the child runs from the project directory, "
+                       "use the full path (.pi/agents/<name>/scripts/... or ~/.pi/agent/agents/...)")
+            if not local.is_file():
+                report.warn(message + " (ignore if it is a project script)")
+                continue
+            report.error(message)
+            script = local
+        elif ref.startswith(("/", "~", ".pi/", ".agents/")):
+            script = Path(os.path.expanduser(ref))
+            if not script.is_absolute():
+                if f"/{ref.split('/scripts/')[0]}/" not in here.as_posix():
+                    report.error(f"{label}: script path '{ref}' does not point to this agent's directory")
+                    continue
+                script = local
+            if not script.is_file():
+                report.error(f"{label}: referenced script missing: {ref}")
+                continue
+        else:
+            continue  # a project script, not an agent helper
+        if not os.access(script, os.X_OK):
+            report.warn(f"{label}: script not executable: {ref} (run chmod +x)")
+        if SCRIPT_PLACEHOLDER in script.read_text(encoding="utf-8", errors="replace"):
+            report.error(f"{label}: script is still an unimplemented stub: {ref}")
 
 
 def validate_agent(path: Path, report: Report) -> None:
@@ -121,23 +192,10 @@ def validate_agent(path: Path, report: Report) -> None:
         report.error(f"{label}: file not found")
         return
 
-    text = path.read_text(encoding="utf-8")
-    fm_text, body = split_frontmatter(text)
-    if fm_text is None:
-        report.error(f"{label}: missing or malformed YAML frontmatter (--- ... ---)")
+    data, body = parse_frontmatter(path.read_text(encoding="utf-8"))
+    if data is None:
+        report.error(f"{label}: missing or malformed frontmatter (--- ... ---)")
         return
-
-    if yaml is not None:
-        try:
-            data = yaml.safe_load(fm_text) or {}
-        except yaml.YAMLError as exc:  # type: ignore[attr-defined]
-            report.error(f"{label}: YAML parse error: {exc}")
-            return
-        if not isinstance(data, dict):
-            report.error(f"{label}: frontmatter must be a YAML mapping")
-            return
-    else:
-        data = fallback_parse(fm_text)
 
     # --- name ---
     name = data.get("name")
@@ -163,9 +221,10 @@ def validate_agent(path: Path, report: Report) -> None:
             report.error(f"{label}: description exceeds 1024 characters")
         if len(description) < 20:
             report.warn(f"{label}: description is very short; it drives agent routing")
-        low = description.lower()
-        if any(marker.lower() in low for marker in PLACEHOLDER_MARKERS):
-            report.warn(f"{label}: description still looks like a placeholder")
+        if PLACEHOLDER in description.lower() or description.startswith("TODO:"):
+            report.error(f"{label}: description is still a placeholder")
+        if "''" in description:
+            report.warn(f"{label}: description contains '' which pi-subagents keeps as is")
 
     # --- enums ---
     thinking = data.get("thinking")
@@ -182,36 +241,33 @@ def validate_agent(path: Path, report: Report) -> None:
     if context is not None and str(context) not in VALID_CONTEXT:
         report.error(f"{label}: invalid defaultContext '{context}' (expected fresh|fork)")
 
+    for field in BOOL_FIELDS:
+        if field in data and data[field] not in ("true", "false"):
+            report.warn(f"{label}: '{field}' must be exactly true or false, got '{data[field]}'")
+
     # --- tools ---
     tools = as_list(data.get("tools"))
     if not tools:
         report.warn(f"{label}: no 'tools' allowlist set")
     for tool in tools:
-        if tool not in KNOWN_TOOLS:
-            report.warn(f"{label}: unknown tool '{tool}' (known: {', '.join(sorted(KNOWN_TOOLS))})")
+        if tool not in KNOWN_TOOLS and not tool.startswith("mcp:") and "/" not in tool:
+            report.warn(f"{label}: unknown tool '{tool}' (ignore if an extension provides it)")
+    role = data.get("acceptanceRole")
+    if role is not None and role not in VALID_ACCEPTANCE:
+        report.error(f"{label}: invalid acceptanceRole '{role}' (expected read-only|writer)")
     if any(t in tools for t in ("edit", "write")):
-        report.note(f"{label}: writer agent (edit/write enabled) — ensure the body declares write boundaries")
+        if role != "writer":
+            report.warn(f"{label}: writer agent without 'acceptanceRole: writer'")
+        report.note(f"{label}: writer agent, make sure the body declares write boundaries")
 
     # --- model ---
     model = data.get("model")
     if model is not None and not str(model).strip():
         report.error(f"{label}: 'model' is empty; omit it or use 'inherit'")
 
-    # --- runner ---
-    runner = data.get("runner")
-    if isinstance(runner, dict):
-        rtype = runner.get("type")
-        if rtype != "external-cli":
-            report.warn(f"{label}: unknown runner.type '{rtype}'")
-        else:
-            if not runner.get("command"):
-                report.error(f"{label}: external-cli runner requires 'command'")
-            if data.get("async") is not True:
-                report.error(f"{label}: external-cli runner requires 'async: true'")
-            native = {"tools", "model", "thinking", "defaultContext", "defaultReads"}
-            unsupported = sorted(native & set(data))
-            if unsupported:
-                report.warn(f"{label}: external-cli runner ignores native Pi fields: {', '.join(unsupported)}")
+    check_runner(label, data, report)
+    if data.get("runner"):
+        report.warnings = [w for w in report.warnings if "tools' allowlist" not in w]
 
     # --- body ---
     if not body.strip():
@@ -222,15 +278,9 @@ def validate_agent(path: Path, report: Report) -> None:
         if "json" not in body.lower():
             report.warn(f"{label}: body does not mention a JSON output contract")
 
-    # --- referenced helper scripts ---
-    refs = sorted(set(SCRIPT_REF_RE.findall(body + "\n" + fm_text)))
-    scripts_dir = path.parent / "scripts"
-    for ref in refs:
-        script = scripts_dir / ref
-        if not script.is_file():
-            report.error(f"{label}: referenced script missing: scripts/{ref}")
-        elif not os.access(script, os.X_OK):
-            report.warn(f"{label}: script not executable: scripts/{ref} (run chmod +x)")
+    if PLACEHOLDER in body.lower():
+        report.error(f"{label}: body still contains a placeholder")
+    check_scripts(label, path, body, report)
 
     # --- discovery path ---
     posix = path.as_posix()
