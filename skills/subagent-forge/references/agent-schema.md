@@ -1,8 +1,11 @@
 # Agent schema (pi-subagents 0.91.0)
 
 An agent is a Markdown file: frontmatter between `---` lines, then the system
-prompt. Convention here: `.pi/agents/<name>/agent.md`, so scripts can sit next
-to it. Discovery is recursive, so flat `<name>.md` files also work.
+prompt. Convention here: `.pi/agents/<name>.md` (project) or
+`~/.pi/agent/agents/<name>.md` (user). Helper scripts sit outside the discovery
+file at `.pi/agents/scripts/<name>/<script>.sh` (or the user equivalent).
+Discovery is recursive, but the skill uses flat files and rejects legacy
+`<name>/agent.md` layouts.
 
 ## 1. Discovery and precedence
 
@@ -15,7 +18,7 @@ runtime name. Legacy `.agents/**/*.md` is still read. Extra roots:
 
 | Field | Values | Notes |
 |---|---|---|
-| `name` | string, **required** | `[a-z0-9-]`, ≤64 (this skill's rule), equal to folder |
+| `name` | string, **required** | `[a-z0-9-]`, ≤64 (this skill's rule), equal to file stem |
 | `description` | string, **required** | what + when; drives routing; keep ≤1024 |
 | `aliases` | comma list or `- item` list | alternative names |
 | `tools` | list | strict allowlist: `read, grep, find, ls, bash, edit, write`, `subagent`, `contact_supervisor`, `mcp:...` |

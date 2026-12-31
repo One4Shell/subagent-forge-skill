@@ -1,179 +1,227 @@
-# subagent-forge
+<h1 align="center">subagent-forge</h1>
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
+<div align="center">
 
-Una skill per creare **subagent specializzati** pronti all'uso con l'estensione
-[`pi-subagents`](https://www.npmjs.com/package/pi-subagents) di Pi.
+<img src="https://capsule-render.vercel.app/api?type=rect&color=0d1117&height=130&section=header&text=subagent-forge&fontSize=56&fontColor=e6edf3&fontAlignY=42&desc=Design%2C%20write%2C%20validate%2C%20and%20install%20pi-subagents%20subagents&descAlignY=68&descSize=16&animation=fadeIn" width="100%" alt="subagent-forge — design, write, validate, and install pi-subagents subagents" />
 
-`subagent-forge` trasforma un workflow, una competenza o un insieme di istruzioni
-in un agente riutilizzabile, con la struttura corretta e verificata:
+<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=22&pause=1000&color=38BDF8&center=true&vCenter=true&width=600&lines=Design%2C%20write%2C%20validate%20and%20install%20pi-subagents%20agents;Python%20%2B%20Bash%20tooling%2C%20no%20npm%20required;Schema-accurate%20agent%20frontmatter%20for%20pi-subagents%200.91.0" alt="Animated tagline: design, write, validate and install pi-subagents agents; Python and Bash tooling, no npm required; schema-accurate agent frontmatter for pi-subagents 0.91.0" />
 
+<a href="https://github.com/One4Shell/subagent-forge-skill"><img src="https://img.shields.io/github/stars/One4Shell/subagent-forge-skill?style=for-the-badge&amp;logo=github&amp;logoColor=white" alt="GitHub stars for One4Shell/subagent-forge-skill" /></a>
+<a href="https://github.com/One4Shell/subagent-forge-skill"><img src="https://img.shields.io/github/forks/One4Shell/subagent-forge-skill?style=for-the-badge&amp;logo=github&amp;logoColor=white" alt="GitHub forks for One4Shell/subagent-forge-skill" /></a>
+<a href="./LICENSE"><img src="https://img.shields.io/github/license/One4Shell/subagent-forge-skill?style=for-the-badge&amp;logo=github&amp;logoColor=white" alt="License: MIT" /></a>
+<img src="https://img.shields.io/badge/pi--subagents-0.91.0-2ea44f?style=for-the-badge&amp;logoColor=white" alt="Targets pi-subagents 0.91.0" />
+<img src="https://img.shields.io/badge/Python-3-3776ab?style=for-the-badge&amp;logo=python&amp;logoColor=white" alt="Python 3 required for the validator" />
+
+<img src="https://skillicons.dev/icons?i=bash,py,md&amp;theme=light" alt="Technology stack: Bash, Python, Markdown" />
+
+</div>
+
+---
+
+## 📖 Overview
+
+**subagent-forge** is a skill for building ready-to-use **specialized subagents** for the
+[`pi-subagents`](https://www.npmjs.com/package/pi-subagents) extension of Pi. It turns a workflow,
+a competency, or a set of instructions into a reusable agent with the correct, verified structure:
+
+```text
+.pi/agents/
+├── <name>.md                  # frontmatter + system prompt
+└── scripts/                   # optional deterministic helpers
+    └── <name>/
+        └── <script>.sh
 ```
-.pi/agents/<nome-agente>/
-├── agent.md          # frontmatter YAML + system prompt
-└── scripts/          # (opzionale) helper deterministici per ridurre gli errori
-    └── ...
-```
 
-Il risultato viene validato contro lo schema reale di `pi-subagents`, quindi è
-immediatamente selezionabile dal parent (`subagent({ action: "list" })`) senza
-restare bloccato su frontmatter malformato o path di discovery sbagliati.
+The generated agent is validated against the real `pi-subagents` schema, so it is immediately
+selectable by the parent (`subagent({ action: "list" })`) instead of getting stuck on malformed
+frontmatter or wrong discovery paths.
 
-## Cosa fa la skill
+> [!NOTE]
+> User scope uses `~/.pi/agent/agents/<name>.md` with helpers under
+> `~/.pi/agent/agents/scripts/<name>/`.
 
-Quando la attivi (o quando Pi la seleziona automaticamente), `subagent-forge`:
+## ✨ What the skill does
 
-1. **Raccoglie l'intento** — cosa deve fare l'agente, quando il parent deve
-   sceglierlo, input e output attesi.
-2. **Intervista** — scope (progetto/utente), responsabilità singola, allowlist
-   dei `tools`, read-only vs writer, contesto `fresh`/`fork`, modello/thinking,
-   contratto di output, necessità di script helper.
-3. **Progetta il layout** — di default solo `agent.md`; aggiunge `scripts/` solo
-   quando uno script deterministico riduce davvero il margine di errore.
-4. **Scrive `agent.md`** — frontmatter YAML-safe + system prompt strutturato
+When you activate it (or when Pi selects it automatically), `subagent-forge`:
+
+1. **Captures the intent** — what the agent must do, when the parent should pick it, expected
+   input and output.
+2. **Interviews you** — scope (project/user), single responsibility, `tools` allowlist,
+   read-only vs writer, `fresh`/`fork` context, model/thinking, output contract, need for
+   helper scripts.
+3. **Designs the layout** — only `<name>.md` by default; adds `scripts/` only when a deterministic
+   script really reduces the error margin.
+4. **Writes the agent file** — YAML-safe frontmatter plus a structured system prompt
    (Operational Directives / Output Contract / Boundary Rules).
-5. **Genera eventuali script helper** — sicuri, con exit code e output JSON,
-   referenziati dal body dell'agente.
-6. **Valida** — `scripts/validate.py` controlla frontmatter, enum, tool,
-   path di discovery e script referenziati.
-7. **Installa** — colloca l'agente nel path di discovery corretto e (se serve)
-   registra gli override in `.pi/settings.json`.
+5. **Generates helper scripts if needed** — safe, with exit codes and JSON output, referenced
+   from the agent body using full paths.
+6. **Validates** — `scripts/validate.py` checks frontmatter, enums, tools, discovery paths and
+   referenced scripts.
+7. **Installs** — places the agent in the right discovery path and, when needed, proposes model
+   overrides in `.pi/settings.json` (`subagents.agentOverrides.<name>.model`).
 
-## Requisiti
+## 🧱 Tech stack
+
+| Component | Role |
+| :--- | :--- |
+| **Markdown + YAML** | Agent definitions (`SKILL.md`, `<name>.md` frontmatter) |
+| **Bash** | `scripts/init.sh` scaffolder and `install.sh` installer |
+| **Python 3** | `scripts/validate.py` validator and `scripts/package_skill.py` packager |
+
+## ⚙️ Requirements
 
 - **Pi** (`pi`).
-- L'estensione `pi-subagents`:
+- The `pi-subagents` extension:
 
   ```bash
   pi install npm:pi-subagents
   ```
 
-- Per il tooling di validazione: `python3` (consigliato `PyYAML`; senza, la
-  validazione usa un parser di fallback con meno controlli).
-- `bash` per `scripts/init.sh` e `install.sh`.
+- `python3` for the validation and packaging tooling (recommended `PyYAML`; without it, the
+  validator falls back to a parser with fewer checks).
+- `bash` for `scripts/init.sh` and `install.sh`.
 
-## Installare la skill
+## 📦 Installation
 
-### Opzione 1 — Da repo git (npx skills)
+### Option 1 — From the Git repository (`npx skills`)
 
 ```bash
 npx skills add One4Shell/subagent-forge-skill --skill subagent-forge
 ```
 
-### Opzione 2 — Con `install.sh` (nessun npm)
+### Option 2 — With `install.sh` (no npm required)
 
 ```bash
-# Nel progetto corrente → .agents/skills/subagent-forge
+# In the current project → .agents/skills/subagent-forge
 ./install.sh
 
-# A livello utente → ~/.agents/skills/subagent-forge
+# User-level → ~/.agents/skills/subagent-forge
 ./install.sh --global
 
 # Claude-style → .claude/skills/subagent-forge
 ./install.sh --claude
 ```
 
-### Opzione 3 — Manuale
+Additional options: `--dir <path>` (project root), `--path <path>` (custom install path),
+`--force` (overwrite existing files).
 
-Copia `skills/subagent-forge/` in una delle directory scoperte da Pi:
+### Option 3 — Manual
+
+Copy `skills/subagent-forge/` into one of the directories discovered by Pi:
 
 | Scope | Path |
-|---|---|
-| Utente | `~/.agents/skills/subagent-forge/` |
-| Progetto | `.agents/skills/subagent-forge/` |
+| :--- | :--- |
+| User | `~/.agents/skills/subagent-forge/` |
+| Project | `.agents/skills/subagent-forge/` |
 | Claude | `.claude/skills/subagent-forge/` |
 
-## Usare la skill
+## 🚀 Usage
 
-In linguaggio naturale:
-
-```text
-Crea un subagent specializzato per <compito>.
-Trasforma questo workflow in un agente pi-subagents riutilizzabile.
-Aggiungi uno script helper all'agente <nome> per ridurre gli errori.
-Valida e installa l'agente <nome>.
-```
-
-Oppure forzala esplicitamente:
+In natural language:
 
 ```text
-/skill:subagent-forge crea un agente "sql-auditor" read-only che analizza query
+Create a specialized subagent for <task>.
+Turn this workflow into a reusable pi-subagents agent.
+Add a helper script to the <name> agent to reduce errors.
+Validate and install the <name> agent.
 ```
 
-## Tooling
+Or force the skill explicitly:
 
-Dentro `skills/subagent-forge/`:
+```text
+/skill:subagent-forge create a read-only "sql-auditor" agent that reviews queries
+```
 
-| File | Cosa fa |
-|---|---|
-| `scripts/init.sh` | Scaffold di un agente: `.pi/agents/<nome>/agent.md` (+ `scripts/`) con frontmatter precompilato. |
-| `scripts/validate.py` | Lint di `agent.md` contro lo schema `pi-subagents`; supporta `--all` su una directory. |
-| `scripts/package_skill.py` | Impacchetta la skill in un archivio `.skill`/`.zip` distribuibile. |
+## 🔧 Tooling
 
-Esempi:
+Inside `skills/subagent-forge/`:
+
+| File | What it does |
+| :--- | :--- |
+| `scripts/init.sh` | Scaffolds an agent at `.pi/agents/<name>.md` (plus a helper stub under `.pi/agents/scripts/<name>/` when asked) with pre-filled frontmatter. |
+| `scripts/validate.py` | Lints an agent file against the `pi-subagents` schema; supports `--all` on a directory, plus `--strict` and `--json`. |
+| `scripts/package_skill.py` | Packages the skill into a distributable `.skill`/`.zip` archive. |
+
+Examples:
 
 ```bash
-# Scaffold minimo (scope progetto)
+# Minimal scaffold (project scope)
 bash skills/subagent-forge/scripts/init.sh \
   --name sql-auditor \
   --description 'Audit SQL queries for missing indexes and N+1 patterns.' \
   --tools 'read, grep, find, ls, bash'
 
-# Scaffold con script helper Python
+# Scaffold with a Python helper script
 bash skills/subagent-forge/scripts/init.sh --name data-checker --with-script py
 
-# Installazione a livello utente
+# User-level scaffold
 bash skills/subagent-forge/scripts/init.sh --name sql-auditor --scope user
 
-# Validazione
-python3 skills/subagent-forge/scripts/validate.py .pi/agents/sql-auditor
+# Validation
+python3 skills/subagent-forge/scripts/validate.py .pi/agents/sql-auditor.md
 python3 skills/subagent-forge/scripts/validate.py --all .pi/agents
 
 # Packaging
 python3 skills/subagent-forge/scripts/package_skill.py skills/subagent-forge
 ```
 
-### Verifica
+Run `bash skills/subagent-forge/scripts/init.sh --help` for every scaffold option
+(`--scope`, `--tools`, `--thinking`, `--context`, `--with-script`, `--force`, …).
 
-Output tipico del validatore su un agente corretto:
+### Validation
+
+Typical output for a correct agent:
 
 ```text
-$ python3 skills/subagent-forge/scripts/validate.py .pi/agents/sql-auditor
-[PASS] .pi/agents/sql-auditor/agent.md
+$ python3 skills/subagent-forge/scripts/validate.py .pi/agents/sql-auditor.md
+[PASS] .pi/agents/sql-auditor.md
 
 1/1 agent(s) passed
 ```
 
-Un frontmatter non YAML-safe, un `external-cli` senza `async: true` o uno
-script referenziato ma assente producono `ERROR` ed exit code `1`.
+Malformed (non-YAML-safe) frontmatter, an `external-cli` runner without `async: true`, or a
+referenced helper script that is missing produce `ERROR` and exit code `1`. Legacy nested
+`<name>/agent.md` layouts are rejected: move them to `<name>.md` and their helpers to
+`scripts/<name>/`.
 
-## Struttura della skill
+After validating, confirm discovery from Pi:
 
-```
-subagent-forge/
-├── SKILL.md
-├── scripts/
-│   ├── init.sh
-│   ├── validate.py
-│   └── package_skill.py
-├── references/
-│   ├── agent-schema.md          # formato pi-subagents, campi, discovery
-│   ├── authoring-guide.md       # come scrivere un buon agente
-│   ├── helper-scripts.md        # quando e come aggiungere script per-agente
-│   ├── examples.md              # esempi completi
-│   └── validation-checklist.md  # checklist manuale
-└── assets/
-    ├── agent-template.md.tmpl
-    ├── helper-script.sh.tmpl
-    └── helper-script.py.tmpl
+```text
+subagent({ action: "list" })
 ```
 
-## Riferimenti
+## 📁 Project structure
 
-- Documentazione Pi: <https://github.com/badlogic/pi-mono>
+```text
+subagent-forge-skill/
+├── install.sh                    # installs the skill without npm
+├── LICENSE
+├── README.md
+└── skills/
+    └── subagent-forge/
+        ├── SKILL.md              # skill entry point and workflow
+        ├── scripts/
+        │   ├── init.sh
+        │   ├── validate.py
+        │   └── package_skill.py
+        ├── references/
+        │   ├── agent-schema.md          # pi-subagents format, fields, discovery
+        │   ├── authoring-guide.md       # how to write a good agent
+        │   ├── helper-scripts.md        # when and how to add per-agent scripts
+        │   ├── examples.md              # complete example agents
+        │   └── validation-checklist.md  # manual review checklist
+        └── assets/
+            ├── agent-template.md.tmpl
+            ├── helper-script.sh.tmpl
+            └── helper-script.py.tmpl
+```
+
+## 📜 License
+
+MIT — see [LICENSE](./LICENSE).
+
+## 🔗 References
+
+- Pi documentation: <https://github.com/badlogic/pi-mono>
 - `pi-subagents`: <https://www.npmjs.com/package/pi-subagents>
 - Agent Skills specification: <https://agentskills.io/specification>
-
-## Licenza
-
-MIT — vedi [LICENSE](./LICENSE).

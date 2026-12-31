@@ -1,8 +1,9 @@
 # Examples
 
-Each agent lives in its own `.pi/agents/<name>/` directory.
+Each agent is a single file at `.pi/agents/<name>.md`; helpers live under
+`.pi/agents/scripts/<name>/`.
 
-## 1. Read-only analyst: `.pi/agents/sql-auditor/agent.md`
+## 1. Read-only analyst: `.pi/agents/sql-auditor.md`
 
 ```markdown
 ---
@@ -46,7 +47,7 @@ Return a single fenced JSON block:
 - READ-ONLY: no file changes, migrations, `DROP` or git writes.
 ```
 
-## 2. Writer with a helper: `.pi/agents/report-writer/agent.md`
+## 2. Writer with a helper: `.pi/agents/report-writer.md`
 
 ```markdown
 ---
@@ -70,7 +71,7 @@ You are `report-writer`: you write weekly reports.
 1. Write **only** inside `reports/`.
 2. Keep the structure of `reports/template.md`.
 3. Validate with
-   `python3 .pi/agents/report-writer/scripts/check_report.py reports/<file>.md`.
+   `python3 .pi/agents/scripts/report-writer/check_report.py reports/<file>.md`.
    The report is complete only with exit code 0.
 
 ### Output Contract
@@ -85,7 +86,7 @@ Return a single fenced JSON block:
 - No git writes or package installs. If validation fails, report `blocked`.
 ```
 
-`.pi/agents/report-writer/scripts/check_report.py` (make it executable):
+`.pi/agents/scripts/report-writer/check_report.py` (make it executable):
 
 ```python
 #!/usr/bin/env python3
@@ -102,7 +103,7 @@ print('{"ok": true}' if ok else '{"ok": false}')
 raise SystemExit(0 if ok else 1)
 ```
 
-## 3. External runner: `.pi/agents/codex-analyst/agent.md`
+## 3. External runner: `.pi/agents/codex-analyst.md`
 
 ```markdown
 ---

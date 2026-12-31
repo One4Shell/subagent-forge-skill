@@ -21,16 +21,18 @@ doubt, keep it in the prompt.
 
 Two different things:
 
+- **Where the script lives**: under the discovery root, in a per-agent folder:
+  Project: `.pi/agents/scripts/<name>/<script>.sh`.
+  User: `~/.pi/agent/agents/scripts/<name>/<script>.sh`.
 - **How the agent calls the script**: full path in the body, because the child
-  runs from the project directory.
-  Project: `.pi/agents/<name>/scripts/check.py`.
-  User: `~/.pi/agent/agents/<name>/scripts/check.py`.
+  runs from the project directory. A bare `scripts/<file>` path is invalid.
 - **How the script finds its own support files**: from its location, never from
   `cwd` (`Path(__file__).resolve().parent`, or
   `"$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"`).
 
-The validator rejects bare `scripts/...` references and paths pointing to another
-agent. Project paths assume the child starts at the project root.
+The validator rejects bare `scripts/...` references, paths pointing to another
+agent, missing files and nested `scripts/<name>/<nested>/...` layouts. Project
+paths assume the child starts at the project root.
 
 ## 4. Safety
 
@@ -40,5 +42,6 @@ validate arguments, never `eval` input.
 
 ## 5. Stubs
 
-`init.sh --with-script sh|py` copies a stub from `assets/`. Replace its
-`TODO: implement the deterministic step` line, or validation fails.
+`init.sh --with-script sh|py` copies a stub into `scripts/<name>/`. Replace its
+`TODO: implement the deterministic step` line, or validation fails. Shell is
+the primary documented form; Python helpers use the same directory with `.py`.

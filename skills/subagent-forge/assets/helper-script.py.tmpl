@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-AGENT_DIR = SCRIPT_DIR.parent  # noqa: F841 - available for support files
+AGENTS_DIR = SCRIPT_DIR.parent.parent  # noqa: F841 - available for support files
 
 USAGE = "usage: __SCRIPT_NAME__ <arg>"
 

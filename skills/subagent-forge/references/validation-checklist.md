@@ -19,6 +19,7 @@ Run after `scripts/validate.py`; covers what a linter cannot judge.
 - [ ] Scripts stay in scope and validate input.
 
 ## Final proof
+- [ ] Agent is a flat `<name>.md` file; helpers are under `scripts/<name>/`.
 - [ ] Validator exits 0 and every warning is justified.
 - [ ] `subagent({ action: "list" })` shows the agent.
 - [ ] A natural request selects it, and a trial run returns the expected shape.

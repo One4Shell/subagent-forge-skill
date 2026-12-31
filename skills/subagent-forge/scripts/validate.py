@@ -2,12 +2,12 @@
 """validate.py — lint pi-subagents agent definitions.
 
 Checks the frontmatter, enums, tool allowlist, discovery path and referenced
-helper scripts of one or more `agent.md` files. Exits non-zero when errors are
-found.
+helper scripts of one or more agent Markdown files. Exits non-zero when errors
+are found.
 
 Usage:
-    python3 validate.py <path>            # agent dir or agent.md file
-    python3 validate.py --all <dir>       # every agent.md under <dir> (recursive)
+    python3 validate.py <path>            # agent .md file or legacy agent dir
+    python3 validate.py --all <dir>       # every agent .md under <dir> (recursive)
     python3 validate.py --strict <path>   # warnings also fail
     python3 validate.py --json <path>     # machine-readable output
 """
@@ -22,8 +22,8 @@ from pathlib import Path
 
 # Rules mirror pi-subagents 0.91.0 (src/agents/frontmatter.js, agents.js).
 NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-# Any path-like token ending in scripts/<file>.
-SCRIPT_REF_RE = re.compile(r"(?<![A-Za-z0-9._/~-])((?:[A-Za-z0-9._~-]*/)*scripts/[A-Za-z0-9._-]*[A-Za-z0-9_-])")
+# Any path-like token containing scripts/, including scripts/<agent>/<file>.
+SCRIPT_REF_RE = re.compile(r"(?<![A-Za-z0-9._/~-])((?:[A-Za-z0-9._~-]*/)*scripts/[A-Za-z0-9._/-]*[A-Za-z0-9_-])")
 
 KNOWN_TOOLS = {
     "read", "grep", "find", "ls", "bash", "edit", "write",
@@ -156,34 +156,70 @@ def check_runner(label: str, data: dict[str, str], report: Report) -> None:
         report.error(f"{label}: {rtype} runner rejects Pi-only fields: {', '.join(unsupported)}")
 
 
-def check_scripts(label: str, path: Path, body: str, report: Report) -> None:
-    here = path.resolve()
+def check_scripts(label: str, agent_name: str, script_root: Path, body: str, report: Report) -> None:
     for ref in sorted(set(SCRIPT_REF_RE.findall(body))):
-        local = here.parent / "scripts" / Path(ref).name
-        if ref.startswith(("scripts/", "./scripts/")):
-            message = (f"{label}: bare script path '{ref}': the child runs from the project directory, "
-                       "use the full path (.pi/agents/<name>/scripts/... or ~/.pi/agent/agents/...)")
-            if not local.is_file():
-                report.warn(message + " (ignore if it is a project script)")
-                continue
-            report.error(message)
-            script = local
-        elif ref.startswith(("/", "~", ".pi/", ".agents/")):
-            script = Path(os.path.expanduser(ref))
-            if not script.is_absolute():
-                if f"/{ref.split('/scripts/')[0]}/" not in here.as_posix():
-                    report.error(f"{label}: script path '{ref}' does not point to this agent's directory")
-                    continue
-                script = local
-            if not script.is_file():
-                report.error(f"{label}: referenced script missing: {ref}")
-                continue
-        else:
+        ref_posix = ref.replace("\\", "/")
+        if ref_posix.startswith(("scripts/", "./scripts/")):
+            report.error(
+                f"{label}: bare script path '{ref}': use the full path "
+                f"(.pi/agents/scripts/{agent_name}/<script> or ~/.pi/agent/agents/scripts/{agent_name}/<script>)"
+            )
+            continue
+
+        marker = "/scripts/"
+        if marker not in ref_posix:
+            continue
+        prefix, rest = ref_posix.split(marker, 1)
+        prefix = prefix.rstrip("/")
+        if not (prefix == "agents" or prefix.endswith("/agents")):
             continue  # a project script, not an agent helper
+
+        parts = rest.split("/")
+        if len(parts) != 2:
+            report.error(
+                f"{label}: script path '{ref}' must use scripts/<agent>/<file> "
+                f"(expected scripts/{agent_name}/<file>)"
+            )
+            continue
+        ref_agent, filename = parts
+        if ref_agent != agent_name:
+            report.error(
+                f"{label}: script path '{ref}' belongs to agent '{ref_agent}', not '{agent_name}'"
+            )
+            continue
+        if not filename or filename in (".", ".."):
+            report.error(f"{label}: invalid script filename in '{ref}'")
+            continue
+
+        if ref_posix.startswith(("/", "~")):
+            expanded = Path(os.path.expanduser(ref_posix))
+            try:
+                same_dir = expanded.parent.resolve() == script_root.resolve()
+            except OSError:
+                same_dir = False
+            if not same_dir:
+                report.error(
+                    f"{label}: script path '{ref}' does not point to this agent's scripts directory "
+                    f"({script_root})"
+                )
+                continue
+
+        script = script_root / filename
+        if not script.is_file():
+            report.error(f"{label}: referenced script missing: {ref}")
+            continue
         if not os.access(script, os.X_OK):
             report.warn(f"{label}: script not executable: {ref} (run chmod +x)")
         if SCRIPT_PLACEHOLDER in script.read_text(encoding="utf-8", errors="replace"):
             report.error(f"{label}: script is still an unimplemented stub: {ref}")
+
+
+def layout_info(path: Path) -> tuple[Path | None, bool]:
+    """Return the nearest 'agents' discovery root and whether the file is direct."""
+    for ancestor in path.resolve().parents:
+        if ancestor.name == "agents":
+            return ancestor, path.resolve().parent == ancestor
+    return None, True
 
 
 def validate_agent(path: Path, report: Report) -> None:
@@ -199,6 +235,7 @@ def validate_agent(path: Path, report: Report) -> None:
 
     # --- name ---
     name = data.get("name")
+    expected = path.stem
     if not name:
         report.error(f"{label}: missing required field 'name'")
     else:
@@ -207,9 +244,13 @@ def validate_agent(path: Path, report: Report) -> None:
             report.error(f"{label}: invalid name '{name}' (use [a-z0-9-], no leading/trailing/double hyphens)")
         if len(name) > 64:
             report.error(f"{label}: name exceeds 64 characters")
-        expected = path.parent.name if path.name == "agent.md" else path.stem
+        root, direct = layout_info(path)
+        if root is not None and not direct:
+            expected = path.parent.name if path.name == "agent.md" else path.stem
+        else:
+            expected = path.stem
         if expected and name != expected:
-            report.warn(f"{label}: name '{name}' does not match directory/file '{expected}'")
+            report.warn(f"{label}: name '{name}' does not match agent file '{expected}.md'")
 
     # --- description ---
     description = data.get("description")
@@ -280,14 +321,25 @@ def validate_agent(path: Path, report: Report) -> None:
 
     if PLACEHOLDER in body.lower():
         report.error(f"{label}: body still contains a placeholder")
-    check_scripts(label, path, body, report)
+
+    root, direct = layout_info(path)
+    agent_name = str(name) if name else (expected or path.stem)
+    if root is not None and not direct:
+        target = root / f"{agent_name}.md"
+        target_scripts = root / "scripts" / agent_name
+        report.error(
+            f"{label}: nested agent layout is not supported; move it to {target} "
+            f"and its scripts to {target_scripts}/"
+        )
+    script_root = (root if root is not None else path.resolve().parent) / "scripts" / agent_name
+    check_scripts(label, agent_name, script_root, body, report)
 
     # --- discovery path ---
-    posix = path.as_posix()
+    posix = path.resolve().as_posix()
     if not any(marker in posix for marker in DISCOVERY_MARKERS):
         report.warn(
             f"{label}: not under a known discovery root "
-            "(.pi/agents/<name>/agent.md or ~/.pi/agent/agents/<name>/agent.md)"
+            "(.pi/agents/<name>.md or ~/.pi/agent/agents/<name>.md)"
         )
 
 
@@ -295,19 +347,25 @@ def discover(path: Path, all_flag: bool) -> list[Path]:
     if all_flag:
         if not path.is_dir():
             return []
-        return sorted(path.rglob("agent.md"))
+        found = []
+        for candidate in sorted(path.rglob("*.md")):
+            rel = candidate.relative_to(path)
+            if "scripts" in rel.parts:
+                continue
+            found.append(candidate)
+        return found
     if path.is_dir():
-        direct = path / "agent.md"
-        if direct.is_file():
-            return [direct]
+        legacy = path / "agent.md"
+        if legacy.is_file():
+            return [legacy]
         return sorted(path.glob("*.md"))
     return [path]
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="validate.py", description="Validate pi-subagents agent definitions.")
-    parser.add_argument("path", help="agent directory, agent.md file, or directory with --all")
-    parser.add_argument("--all", action="store_true", help="validate every agent.md under path (recursive)")
+    parser.add_argument("path", help="agent Markdown file, legacy agent directory, or directory with --all")
+    parser.add_argument("--all", action="store_true", help="validate every agent .md under path (recursive, excluding scripts/)")
     parser.add_argument("--strict", action="store_true", help="treat warnings as failures")
     parser.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     args = parser.parse_args(argv[1:])

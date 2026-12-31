@@ -4,8 +4,9 @@ description: >-
   Design, write, validate, and install specialized pi-subagents subagents
   (Markdown agent definitions for the pi-subagents extension). Use this
   whenever the user wants to create a new subagent, turn a workflow or set of
-  instructions into a reusable subagent, scaffold an agent under
-  .pi/agents/<name>/agent.md, add deterministic helper scripts to an agent,
+  instructions into a reusable subagent, scaffold an agent at
+  .pi/agents/<name>.md, add deterministic helper scripts under
+  .pi/agents/scripts/<name>/,
   choose the right frontmatter (tools, model, thinking, context, runner), or
   review/validate/install an existing agent, even if they only say "make a
   reusable agent for this" or "turn this into a subagent".
@@ -18,10 +19,15 @@ Build reusable, validated subagents for Pi's `pi-subagents` extension
 (rules here match version 0.91.0):
 
 ```
-.pi/agents/<name>/
-├── agent.md      # frontmatter + system prompt
-└── scripts/      # optional deterministic helpers
+.pi/agents/
+├── <name>.md               # frontmatter + system prompt
+└── scripts/                # optional deterministic helpers
+    └── <name>/
+        └── <script>.sh
 ```
+
+User scope uses `~/.pi/agent/agents/<name>.md` and
+`~/.pi/agent/agents/scripts/<name>/<script>.sh`.
 
 Only use this when the deliverable is a reusable agent, not a one-off answer.
 Talk to the user, and write each agent's `description` and body, in the user's
@@ -53,7 +59,7 @@ Do not skip this: an agent built on wrong assumptions is worse than none.
 ### 2. Decide
 
 - **Scope**: project (`.pi/agents/`, default) or user (`~/.pi/agent/agents/`).
-- **Name**: lowercase and hyphens, ≤64, equal to the folder name.
+- **Name**: lowercase and hyphens, ≤64, equal to the file name without `.md`.
 - **One responsibility**: if two emerge, propose two agents.
 - **Tools**: minimum allowlist. Read-only: `read, grep, find, ls` (+ `bash` only
   for safe checks). Writer: add `edit, write` and `acceptanceRole: writer`.
@@ -75,7 +81,7 @@ bash <skill>/scripts/init.sh --name <name> --description 'What it does. Use when
 # --with-script py  add a helper stub (sh or py)
 ```
 
-### 4. Write `agent.md`
+### 4. Write `<name>.md`
 
 Fill the body: one identity line, then `### Operational Directives` (numbered,
 imperative), `### Output Contract` (exact JSON shape), `### Boundary Rules`.
@@ -83,14 +89,15 @@ imperative), `### Output Contract` (exact JSON shape), `### Boundary Rules`.
 ### 5. Implement helpers, if any
 
 Replace the stub logic. In the body, always give the **full path**
-(`.pi/agents/<name>/scripts/check.py`, or `~/.pi/agent/agents/...` for user
-scope): the child runs from the project directory, so `scripts/check.py` fails.
-If you move or rename the agent, update these paths.
+(`.pi/agents/scripts/<name>/check.sh`, or `~/.pi/agent/agents/scripts/<name>/check.sh`
+for user scope): the child runs from the project directory, so `scripts/check.sh`
+fails. Python helpers keep the same layout with `.py`. If you move or rename the
+agent, update these paths.
 
 ### 6. Validate
 
 ```bash
-python3 <skill>/scripts/validate.py <agent-path>
+python3 <skill>/scripts/validate.py .pi/agents/<name>.md
 python3 <skill>/scripts/validate.py --all .pi/agents
 ```
 
@@ -104,5 +111,7 @@ subagent({ action: "list" })
 ```
 
 The agent must appear with its declared `name`. An agent missing `name` or
-`description` is skipped silently. Propose model overrides in `.pi/settings.json`
+`description` is skipped silently. The validator rejects legacy nested
+`<name>/agent.md` files; move them to `<name>.md` and their helpers to
+`scripts/<name>/`. Propose model overrides in `.pi/settings.json`
 (`subagents.agentOverrides.<name>.model`) only if the user wants them.

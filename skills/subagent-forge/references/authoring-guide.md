@@ -67,5 +67,7 @@ blockers. Ask for proof, not self-declarations.
 ## 8. Anti-patterns
 
 Vague description; do-everything agent; writer without a write surface;
-read-only agent with `write`; long body without a contract; bare `scripts/...`
-paths; Pi-only fields on an external runner; `fork` context for a reviewer.
+read-only agent with `write`; long body without a contract; legacy
+`<name>/agent.md` layout; bare `scripts/...` paths instead of
+`.pi/agents/scripts/<name>/...`; Pi-only fields on an external runner; `fork`
+context for a reviewer.

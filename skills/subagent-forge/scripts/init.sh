@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# init.sh — scaffold a pi-subagents agent directory.
+# init.sh — scaffold a pi-subagents agent.
 #
-# Creates <base>/.pi/agents/<name>/agent.md (project scope) or
-# <base>/.pi/agent/agents/<name>/agent.md (user scope), optionally with a
-# helper script under scripts/.
+# Creates <base>/.pi/agents/<name>.md (project scope) or
+# <base>/.pi/agent/agents/<name>.md (user scope), optionally with a helper
+# script under <base>/.pi/agents/scripts/<name>/ (or the user equivalent).
 #
 # The description is rendered as a folded block scalar (>-), so apostrophes,
 # colons and quotes need no escaping.
@@ -42,7 +42,7 @@ Common options:
   --system-prompt-mode replace|append   (default: replace)
   --aliases <list>             Alternative names (default: none)
   --with-script sh|py          Also create a helper script stub
-  --force                      Overwrite an existing agent directory
+  --force                      Overwrite an existing agent file
   -h, --help                   Show this help
 EOF
 }
@@ -89,27 +89,29 @@ fi
 [[ -d "$BASE_DIR" ]] || die "--dir '$BASE_DIR' is not a directory"
 
 if [[ "$SCOPE" == "project" ]]; then
-  DEST="${BASE_DIR%/}/.pi/agents/${NAME}"
+  AGENT_FILE="${BASE_DIR%/}/.pi/agents/${NAME}.md"
+  SCRIPT_ROOT="${BASE_DIR%/}/.pi/agents/scripts/${NAME}"
   DISCOVERY_ROOT=".pi/agents"
 else
-  DEST="${BASE_DIR%/}/.pi/agent/agents/${NAME}"
+  AGENT_FILE="${BASE_DIR%/}/.pi/agent/agents/${NAME}.md"
+  SCRIPT_ROOT="${BASE_DIR%/}/.pi/agent/agents/scripts/${NAME}"
   DISCOVERY_ROOT="~/.pi/agent/agents"
 fi
 
-if [[ -e "$DEST" && $FORCE -eq 0 ]]; then
-  die "destination already exists: $DEST (use --force to overwrite)"
+if [[ -e "$AGENT_FILE" && $FORCE -eq 0 ]]; then
+  die "destination already exists: $AGENT_FILE (use --force to overwrite)"
 fi
-mkdir -p "$DEST"
+mkdir -p "$(dirname -- "$AGENT_FILE")"
 
 # --- derived body values -----------------------------------------------------
 ROLE="${DESCRIPTION%.}"
 # Path the child will type: it runs from the project directory, not the agent's.
 if [[ "$SCOPE" == "project" ]]; then
-  SCRIPT_PATH=".pi/agents/${NAME}/scripts"
+  SCRIPT_PATH=".pi/agents/scripts/${NAME}"
 elif [[ "${BASE_DIR%/}" == "${HOME%/}" ]]; then
-  SCRIPT_PATH="~/.pi/agent/agents/${NAME}/scripts"
+  SCRIPT_PATH="~/.pi/agent/agents/scripts/${NAME}"
 else
-  SCRIPT_PATH="$(cd -- "$DEST" && pwd)/scripts"
+  SCRIPT_PATH="$(cd -- "$(dirname -- "$AGENT_FILE")" && pwd)/scripts/${NAME}"
 fi
 DIRECTIVE_1="Do the task assigned by the parent and stay within your scope."
 DIRECTIVE_2="Before reporting completion, verify the result and include the evidence (commands and exit codes)."
@@ -130,7 +132,7 @@ fi
 TEMPLATE="${ASSETS_DIR}/agent-template.md.tmpl"
 [[ -f "$TEMPLATE" ]] || die "template not found: $TEMPLATE"
 
-OUT="${DEST}/agent.md"
+OUT="$AGENT_FILE"
 
 # --- render ------------------------------------------------------------------
 TMP_TEMPLATE="$(mktemp)"
@@ -191,14 +193,14 @@ echo "created: $OUT"
 
 # --- optional helper script --------------------------------------------------
 if [[ -n "$WITH_SCRIPT" ]]; then
-  mkdir -p "${DEST}/scripts"
+  mkdir -p "$SCRIPT_ROOT"
   if [[ "$WITH_SCRIPT" == "sh" ]]; then
     SRC="${ASSETS_DIR}/helper-script.sh.tmpl"
-    DST="${DEST}/scripts/check.sh"
+    DST="${SCRIPT_ROOT}/check.sh"
     SCRIPT_NAME="check.sh"
   else
     SRC="${ASSETS_DIR}/helper-script.py.tmpl"
-    DST="${DEST}/scripts/check.py"
+    DST="${SCRIPT_ROOT}/check.py"
     SCRIPT_NAME="check.py"
   fi
   [[ -f "$SRC" ]] || die "helper template not found: $SRC"
@@ -214,12 +216,12 @@ fi
 # --- next steps --------------------------------------------------------------
 cat <<EOF
 
-Agent scaffolded at: $DEST
+Agent scaffolded at: $AGENT_FILE
 Discovery root:      ${DISCOVERY_ROOT}/**
 
 Next steps:
-  1. Fill in the body of agent.md (directives, output contract, boundaries).
-  2. Validate:  python3 "${SCRIPT_DIR}/validate.py" "$DEST"
+  1. Fill in the body of the agent file (directives, output contract, boundaries).
+  2. Validate:  python3 "${SCRIPT_DIR}/validate.py" "$AGENT_FILE"
   3. Verify discovery:  subagent({ action: "list" })
 EOF
 
