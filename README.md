@@ -1,5 +1,3 @@
-<h1 align="center">subagent-forge</h1>
-
 <div align="center">
 
 <img src="https://capsule-render.vercel.app/api?type=rect&color=0d1117&height=130&section=header&text=subagent-forge&fontSize=56&fontColor=e6edf3&fontAlignY=42&desc=Design%2C%20write%2C%20validate%2C%20and%20install%20pi-subagents%20subagents&descAlignY=68&descSize=16&animation=fadeIn" width="100%" alt="subagent-forge — design, write, validate, and install pi-subagents subagents" />
